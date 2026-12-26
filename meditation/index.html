@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0f1720">
+<title>Test des vibrations</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:#0f1720;color:#dbe4ee;font:17px system-ui,sans-serif;padding:20px;display:flex;flex-direction:column;gap:12px}
+h1{font-size:19px;margin:0}
+#etat{font-size:34px;font-weight:700;text-align:center;min-height:96px;display:flex;align-items:center;justify-content:center}
+button{width:100%;min-height:60px;border:0;border-radius:14px;background:#1f2d3d;color:inherit;font:600 18px system-ui,sans-serif}
+button:active{background:#2e4259}
+#cycle{background:#2f6f62}
+#stop{background:transparent;border:1px solid #45586e}
+#aide{font-size:14px;color:#93a4b8;text-align:center}
+</style>
+</head>
+<body>
+<h1>Test des vibrations</h1>
+<div id="etat" aria-live="polite">Prêt</div>
+<button data-p="inspire">Inspire (monte)</button>
+<button data-p="plein">Bloque plein (continu)</button>
+<button data-p="expire">Expire (descend)</button>
+<button data-p="fin">Fin de séance (rapide)</button>
+<button id="cycle">Cycle complet 4-4-4-4</button>
+<button id="stop">Stop</button>
+<div id="aide">Ferme les yeux et vérifie que tu reconnais chaque sensation.</div>
+<script>
+const DUREE = 4000;
+
+// Chaque impulsion est envoyée séparément : [départ en ms, durée en ms]
+function rampe(monte) {
+  const imp = [];
+  let t = 0;
+  while (t < DUREE) {
+    const k = monte ? t / DUREE : 1 - t / DUREE;
+    const on = Math.round(50 + 170 * k);
+    const pause = Math.round(250 - 210 * k);
+    imp.push([t, Math.min(on, DUREE - t)]);
+    t += on + pause;
+  }
+  return imp;
+}
+
+const PHASES = {
+  inspire: { mot: "Inspire", imp: rampe(true) },
+  plein:   { mot: "Bloque", imp: [[0, DUREE]] },
+  expire:  { mot: "Expire", imp: rampe(false) },
+  vide:    { mot: "Bloque vide", imp: [] },
+  fin:     { mot: "Terminé", imp: [0, 1, 2, 3, 4, 5].map(i => [i * 300, 150]) }
+};
+
+const etat = document.getElementById("etat");
+let timers = [], verrou = null, jeton = 0;
+
+function arreter() {
+  jeton++;
+  timers.forEach(clearTimeout);
+  timers = [];
+  if (navigator.vibrate) navigator.vibrate(0);
+  if (verrou) { verrou.release().catch(() => {}); verrou = null; }
+  etat.textContent = "Prêt";
+}
+
+function jouer(nom, depart) {
+  const p = PHASES[nom];
+  const afficher = () => {
+    etat.textContent = navigator.vibrate ? p.mot : "Vibration non disponible";
+  };
+  if (depart === 0) afficher();
+  else timers.push(setTimeout(afficher, depart));
+  if (!navigator.vibrate) return;
+  p.imp.forEach(([t, d]) => {
+    // La toute première impulsion part pendant le toucher, comme l'exige le navigateur
+    if (depart + t === 0) navigator.vibrate(d);
+    else timers.push(setTimeout(() => navigator.vibrate(d), depart + t));
+  });
+}
+
+async function lancer(noms) {
+  arreter();
+  const moi = jeton;
+  noms.forEach((nom, i) => jouer(nom, i * DUREE));
+  timers.push(setTimeout(arreter, noms.length * DUREE));
+  try {
+    const v = await navigator.wakeLock.request("screen");
+    if (moi === jeton) verrou = v; else v.release();
+  } catch (e) {}
+}
+
+document.querySelectorAll("[data-p]").forEach(b => b.onclick = () => lancer([b.dataset.p]));
+document.getElementById("cycle").onclick = () => lancer(["inspire", "plein", "expire", "vide"]);
+document.getElementById("stop").onclick = arreter;
+document.addEventListener("visibilitychange", () => { if (document.hidden) arreter(); });
+</script>
+</body>
+</html>
